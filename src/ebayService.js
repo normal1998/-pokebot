@@ -105,11 +105,20 @@ async function searchActiveListings(watch, { limit = 50, offset = 0 } = {}) {
 
     const isAuction = Array.isArray(item.buyingOptions) && item.buyingOptions.includes('AUCTION');
 
+    // CORRECTIF : les encheres SANS option "Achat immediat" n'ont pas de champ "price"
+    // rempli par eBay (il est reserve au prix fixe / achat immediat) -- le prix s'y trouve
+    // dans "currentBidPrice" a la place. Sans ce repli, TOUTES ces annonces se retrouvaient
+    // avec price=null, et etaient donc totalement ecartees de l'analyse en amont (avant
+    // meme la detection du grade), y compris de l'affichage diagnostic -- alors qu'elles
+    // ont pourtant un vrai titre exploitable et sont souvent d'authentiques bonnes affaires
+    // (une enchere qui se termine bientot avec peu d'encherisseurs peut etre tres avantageuse).
+    const priceSource = item.price || item.currentBidPrice || null;
+
     return {
       listingId: item.itemId,
       title: item.title,
-      price: item.price ? parseFloat(item.price.value) : null,
-      currency: item.price ? item.price.currency : 'EUR',
+      price: priceSource ? parseFloat(priceSource.value) : null,
+      currency: priceSource ? priceSource.currency : 'EUR',
       url: item.itemWebUrl,
       imageUrl: item.image ? item.image.imageUrl : null,
       condition: item.condition,
