@@ -1,0 +1,62 @@
+name: Scan eBay (cartes gradees)
+
+# Remplace le serveur Railway qui tournait en permanence (et coutait de l'argent une
+# fois l'essai gratuit termine) par une execution ponctuelle toutes les 15 minutes,
+# entierement gratuite sur GitHub Actions. Le fichier data/db.json (veilles, cache,
+# annonces deja vues, historique des affaires) est commite dans le depot apres
+# chaque scan : c'est notre "base de donnees" persistante, sans service externe.
+on:
+  schedule:
+    # Toutes les 15 minutes. GitHub peut retarder legerement l'execution en cas de
+    # forte charge sur ses serveurs (rare, quelques minutes max) -- c'est normal
+    # pour un declencheur planifie gratuit et sans impact reel sur l'usage du bot.
+    - cron: '*/15 * * * *'
+  # Permet de lancer un scan manuellement depuis l'onglet "Actions" du depot GitHub,
+  # pratique pour tester un changement sans attendre le prochain creneau de 15 min.
+  workflow_dispatch: {}
+
+permissions:
+  contents: write  # necessaire pour committer data/db.json apres le scan
+
+concurrency:
+  # Evite que deux scans tournent en meme temps si un run precedent traine
+  # (eviterait des ecritures concurrentes sur data/db.json).
+  group: pokebot-scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Recuperer le code et les donnees
+        uses: actions/checkout@4
+
+      - name: Installer Node.js
+        uses: actions/setup-node@4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Installer les dependances
+        run: npm ci --omit=dev
+
+      - name: Lancer le scan
+        env:
+          EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
+          EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
+          EBAY_MARKETPLACE: ${{ secrets.EBAY_MARKETPLACE }}
+          POKEMONPRICETRACKER_API_KEY: ${{ secrets.POKEMONPRICETRACKER_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          DEAL_THRESHOLD_PERCENT: ${{ secrets.DEAL_THRESHOLD_PERCENT }}
+        run: node src/scanOnce.js
+
+      - name: Sauvegarder les resultats du scan dans le depot
+        run: |
+
+            git config user.name "pokebot-scan-bot"
+            git config user.email "actions@users.noreply.github.com"
+            git add data/db.json
+            git diff --staged --quiet && echo "Rien de nouveau a sauvegarder." || git commit -m "Mise a jour automatique apres scan [skip ci]"
+            git push
